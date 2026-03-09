@@ -1,0 +1,461 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>🏝️ 度假海岛 - Island Resort</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        body {
+            font-family: 'Microsoft YaHei', sans-serif;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            min-height: 100vh;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            padding: 10px;
+        }
+        h1 {
+            color: white;
+            margin-bottom: 10px;
+            text-shadow: 2px 2px 4px rgba(0,0,0,0.3);
+        }
+        #gameContainer {
+            display: flex;
+            gap: 20px;
+            background: rgba(255,255,255,0.1);
+            padding: 20px;
+            border-radius: 15px;
+            backdrop-filter: blur(10px);
+        }
+        #stats {
+            background: rgba(0,0,0,0.3);
+            color: white;
+            padding: 15px;
+            border-radius: 10px;
+            min-width: 200px;
+        }
+        #stats div {
+            margin: 8px 0;
+            font-size: 16px;
+        }
+        #canvas {
+            border: 3px solid rgba(255,255,255,0.5);
+            border-radius: 10px;
+            cursor: crosshair;
+        }
+        #buildMenu {
+            background: rgba(0,0,0,0.3);
+            padding: 15px;
+            border-radius: 10px;
+            min-width: 180px;
+            max-height: 600px;
+            overflow-y: auto;
+        }
+        #buildMenu h3 {
+            color: white;
+            margin-bottom: 10px;
+            text-align: center;
+        }
+        .building-btn {
+            display: block;
+            width: 100%;
+            padding: 10px;
+            margin: 5px 0;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            border: none;
+            border-radius: 8px;
+            cursor: pointer;
+            font-size: 14px;
+            transition: transform 0.2s;
+        }
+        .building-btn:hover {
+            transform: scale(1.05);
+        }
+        .building-btn:disabled {
+            background: #666;
+            cursor: not-allowed;
+            transform: none;
+        }
+        .building-btn.selected {
+            background: linear-gradient(135deg, #f093fb 0%, #f5576c 100%);
+            box-shadow: 0 0 10px rgba(245, 87, 108, 0.5);
+        }
+        #eventPanel {
+            position: fixed;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            background: rgba(0,0,0,0.9);
+            color: white;
+            padding: 30px;
+            border-radius: 15px;
+            text-align: center;
+            display: none;
+            z-index: 100;
+            max-width: 400px;
+        }
+        #eventPanel h2 {
+            color: #ffd700;
+            margin-bottom: 15px;
+        }
+        .instructions {
+            color: rgba(255,255,255,0.8);
+            margin-top: 10px;
+            font-size: 14px;
+            text-align: center;
+        }
+        #message {
+            position: fixed;
+            bottom: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            background: rgba(0,0,0,0.8);
+            color: white;
+            padding: 10px 20px;
+            border-radius: 20px;
+            display: none;
+        }
+    </style>
+</head>
+<body>
+    <h1>🏝️ 度假海岛 Island Resort</h1>
+    
+    <div id="gameContainer">
+        <div id="stats">
+            <div>💰 金币: <span id="money">5000</span></div>
+            <div>📅 第 <span id="day">1</span> 天</div>
+            <div>👥 游客: <span id="tourists">0</span>/<span id="maxTourists">10</span></div>
+            <div>📈 日收入: <span id="income">0</span></div>
+            <div>😊 满意度: <span id="satisfaction">50</span>%</div>
+        </div>
+        
+        <canvas id="canvas" width="800" height="600"></canvas>
+        
+        <div id="buildMenu">
+            <h3>🏗️ 建造菜单</h3>
+            <div id="buildingList"></div>
+        </div>
+    </div>
+    
+    <div class="instructions">
+        🖱️ 点击建筑选择 | 点击地图放置 | 右键取消 | 每天自动结算收入 | 随机事件随时发生！
+    </div>
+    
+    <div id="eventPanel">
+        <h2 id="eventTitle">事件标题</h2>
+        <p id="eventDesc">事件描述</p>
+    </div>
+    
+    <div id="message"></div>
+
+    <script>
+        // 游戏配置
+        const TILE_SIZE = 40;
+        const GRID_W = 20;
+        const GRID_H = 15;
+        
+        // 游戏状态
+        let gameState = {
+            money: 5000,
+            day: 1,
+            tourists: 0,
+            maxTourists: 10,
+            satisfaction: 50,
+            selectedBuilding: null,
+            buildings: [],
+            dayTime: 0,
+            dayDuration: 60, // 60秒一天
+            income: 0
+        };
+        
+        // 建筑类型定义
+        const buildingTypes = {
+            tent: { name: '⛺ 帐篷', cost: 300, income: 50, satisfaction: 10, color: '#8B5A2B', emoji: '⛺' },
+            cabin: { name: '🏠 木屋', cost: 800, income: 120, satisfaction: 25, color: '#A0522D', emoji: '🏠' },
+            hotel: { name: '🏨 酒店', cost: 2500, income: 350, satisfaction: 40, color: '#C0C0C0', emoji: '🏨' },
+            beachBar: { name: '🍹 海滩酒吧', cost: 500, income: 80, satisfaction: 15, color: '#FFA500', emoji: '🍹' },
+            restaurant: { name: '🍽️ 餐厅', cost: 1200, income: 200, satisfaction: 30, color: '#DC143C', emoji: '🍽️' },
+            cafe: { name: '☕ 咖啡厅', cost: 600, income: 100, satisfaction: 20, color: '#DEB887', emoji: '☕' },
+            waterSports: { name: '🏄 水上运动', cost: 1000, income: 150, satisfaction: 35, color: '#00BFFF', emoji: '🏄' },
+            fishing: { name: '🎣 钓鱼点', cost: 400, income: 60, satisfaction: 20, color: '#4682B4', emoji: '🎣' },
+            campfire: { name: '🔥 篝火晚会', cost: 350, income: 70, satisfaction: 25, color: '#FF4500', emoji: '🔥' },
+            garden: { name: '🌸 花园', cost: 250, income: 20, satisfaction: 15, color: '#228B22', emoji: '🌸' },
+            fountain: { name: '⛲ 喷泉', cost: 600, income: 30, satisfaction: 20, color: '#A9A9A9', emoji: '⛲' },
+            shop: { name: '🏪 商店', cost: 700, income: 110, satisfaction: 10, color: '#FFDAB9', emoji: '🏪' },
+            medical: { name: '🏥 医疗站', cost: 900, income: 40, satisfaction: 15, color: '#FFFFFF', emoji: '🏥' }
+        };
+        
+        // 随机事件
+        const events = [
+            { name: '☀️ 阳光明媚', desc: '天气特别好，游客满意度上升！', effect: () => { gameState.satisfaction = Math.min(100, gameState.satisfaction + 10); showMessage('满意度 +10%'); } },
+            { name: '🌧️ 下雨天气', desc: '下雨了，游客满意度下降。', effect: () => { gameState.satisfaction = Math.max(0, gameState.satisfaction - 15); showMessage('满意度 -15%'); } },
+            { name: '🌟 名人来访', desc: '一位名人来到了度假村！知名度大增。', effect: () => { gameState.maxTourists += 5; gameState.satisfaction = Math.min(100, gameState.satisfaction + 20); showMessage('最大游客 +5，满意度 +20%'); } },
+            { name: '🔧 设备故障', desc: '某个设施发生故障，需要维修费用。', effect: () => { gameState.money -= 200; showMessage('维修费用 -200'); } },
+            { name: '🎉 美食节', desc: '岛上举办美食节，收入翻倍！', effect: () => { gameState.income *= 2; showMessage('今日收入翻倍！'); } }
+        ];
+        
+        // 初始化画布
+        const canvas = document.getElementById('canvas');
+        const ctx = canvas.getContext('2d');
+        
+        // 初始化建筑菜单
+        function initBuildMenu() {
+            const list = document.getElementById('buildingList');
+            for (const [key, building] of Object.entries(buildingTypes)) {
+                const btn = document.createElement('button');
+                btn.className = 'building-btn';
+                btn.innerHTML = `${building.name}<br><small>💰${building.cost} 📈+${building.income}/天</small>`;
+                btn.onclick = () => selectBuilding(key, btn);
+                list.appendChild(btn);
+            }
+        }
+        
+        // 选择建筑
+        function selectBuilding(type, btn) {
+            const building = buildingTypes[type];
+            if (gameState.money < building.cost) {
+                showMessage('金币不足！');
+                return;
+            }
+            
+            gameState.selectedBuilding = { type, ...building };
+            document.querySelectorAll('.building-btn').forEach(b => b.classList.remove('selected'));
+            btn.classList.add('selected');
+        }
+        
+        // 放置建筑
+        function placeBuilding(gridX, gridY) {
+            if (!gameState.selectedBuilding) return;
+            
+            // 检查是否已有建筑
+            if (gameState.buildings.some(b => b.x === gridX && b.y === gridY)) {
+                showMessage('这里已经有建筑了！');
+                return;
+            }
+            
+            if (gameState.money < gameState.selectedBuilding.cost) {
+                showMessage('金币不足！');
+                return;
+            }
+            
+            // 扣除金币
+            gameState.money -= gameState.selectedBuilding.cost;
+            
+            // 添加建筑
+            gameState.buildings.push({
+                x: gridX,
+                y: gridY,
+                type: gameState.selectedBuilding.type,
+                ...gameState.selectedBuilding
+            });
+            
+            // 更新收入
+            updateIncome();
+            updateUI();
+            showMessage(`建造了 ${gameState.selectedBuilding.name}！`);
+            
+            // 保持选择状态以便连续建造
+        }
+        
+        // 更新收入
+        function updateIncome() {
+            gameState.income = gameState.buildings.reduce((sum, b) => sum + b.income, 0);
+        }
+        
+        // 每日结算
+        function dailySettlement() {
+            gameState.day++;
+            gameState.money += gameState.income;
+            
+            // 游客生成
+            if (gameState.tourists < gameState.maxTourists && Math.random() < 0.7) {
+                gameState.tourists = Math.min(gameState.maxTourists, gameState.tourists + Math.floor(Math.random() * 3) + 1);
+            }
+            
+            // 随机事件 (30%概率)
+            if (Math.random() < 0.3) {
+                triggerRandomEvent();
+            }
+            
+            updateUI();
+            showMessage(`第 ${gameState.day} 天 - 收入 +${gameState.income}`);
+        }
+        
+        // 触发随机事件
+        function triggerRandomEvent() {
+            const event = events[Math.floor(Math.random() * events.length)];
+            document.getElementById('eventTitle').textContent = event.name;
+            document.getElementById('eventDesc').textContent = event.desc;
+            document.getElementById('eventPanel').style.display = 'block';
+            event.effect();
+            
+            setTimeout(() => {
+                document.getElementById('eventPanel').style.display = 'none';
+            }, 4000);
+        }
+        
+        // 显示消息
+        function showMessage(msg) {
+            const msgEl = document.getElementById('message');
+            msgEl.textContent = msg;
+            msgEl.style.display = 'block';
+            setTimeout(() => msgEl.style.display = 'none', 2000);
+        }
+        
+        // 更新UI
+        function updateUI() {
+            document.getElementById('money').textContent = gameState.money;
+            document.getElementById('day').textContent = gameState.day;
+            document.getElementById('tourists').textContent = gameState.tourists;
+            document.getElementById('maxTourists').textContent = gameState.maxTourists;
+            document.getElementById('income').textContent = '+' + gameState.income;
+            document.getElementById('satisfaction').textContent = gameState.satisfaction;
+            
+            // 更新按钮状态
+            document.querySelectorAll('.building-btn').forEach((btn, index) => {
+                const type = Object.keys(buildingTypes)[index];
+                btn.disabled = gameState.money < buildingTypes[type].cost;
+            });
+        }
+        
+        // 渲染游戏
+        function render() {
+            // 清空画布
+            ctx.fillStyle = '#87CEEB';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+            
+            // 绘制海洋
+            ctx.fillStyle = '#4682B4';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+            
+            // 绘制岛屿（草地）
+            ctx.fillStyle = '#90EE90';
+            ctx.fillRect(40, 40, 720, 520);
+            
+            // 绘制网格
+            ctx.strokeStyle = 'rgba(0,0,0,0.1)';
+            ctx.lineWidth = 1;
+            for (let x = 0; x <= GRID_W; x++) {
+                ctx.beginPath();
+                ctx.moveTo(40 + x * TILE_SIZE, 40);
+                ctx.lineTo(40 + x * TILE_SIZE, 560);
+                ctx.stroke();
+            }
+            for (let y = 0; y <= GRID_H; y++) {
+                ctx.beginPath();
+                ctx.moveTo(40, 40 + y * TILE_SIZE);
+                ctx.lineTo(840, 40 + y * TILE_SIZE);
+                ctx.stroke();
+            }
+            
+            // 绘制建筑
+            gameState.buildings.forEach(b => {
+                const x = 40 + b.x * TILE_SIZE;
+                const y = 40 + b.y * TILE_SIZE;
+                
+                // 建筑背景
+                ctx.fillStyle = b.color;
+                ctx.fillRect(x + 2, y + 2, TILE_SIZE - 4, TILE_SIZE - 4);
+                
+                // 建筑图标
+                ctx.font = '24px Arial';
+                ctx.textAlign = 'center';
+                ctx.textBaseline = 'middle';
+                ctx.fillText(b.emoji, x + TILE_SIZE/2, y + TILE_SIZE/2);
+                
+                // 边框
+                ctx.strokeStyle = '#333';
+                ctx.lineWidth = 2;
+                ctx.strokeRect(x + 2, y + 2, TILE_SIZE - 4, TILE_SIZE - 4);
+            });
+            
+            // 绘制游客（小圆点）
+            for (let i = 0; i < gameState.tourists; i++) {
+                const angle = (Date.now() / 1000 + i * 0.5) % (Math.PI * 2);
+                const centerX = 400 + Math.cos(angle) * (150 + i * 10);
+                const centerY = 300 + Math.sin(angle * 0.7) * 100;
+                
+                ctx.fillStyle = '#FFD700';
+                ctx.beginPath();
+                ctx.arc(centerX, centerY, 6, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.strokeStyle = '#333';
+                ctx.lineWidth = 1;
+                ctx.stroke();
+            }
+            
+            // 绘制预览
+            if (gameState.selectedBuilding && mousePos.x >= 0) {
+                const gridX = Math.floor((mousePos.x - 40) / TILE_SIZE);
+                const gridY = Math.floor((mousePos.y - 40) / TILE_SIZE);
+                
+                if (gridX >= 0 && gridX < GRID_W && gridY >= 0 && gridY < GRID_H) {
+                    const x = 40 + gridX * TILE_SIZE;
+                    const y = 40 + gridY * TILE_SIZE;
+                    
+                    ctx.fillStyle = 'rgba(255,255,0,0.5)';
+                    ctx.fillRect(x, y, TILE_SIZE, TILE_SIZE);
+                }
+            }
+        }
+        
+        // 鼠标位置
+        let mousePos = { x: -1, y: -1 };
+        
+        // 鼠标事件
+        canvas.addEventListener('mousemove', (e) => {
+            const rect = canvas.getBoundingClientRect();
+            mousePos.x = e.clientX - rect.left;
+            mousePos.y = e.clientY - rect.top;
+        });
+        
+        canvas.addEventListener('click', (e) => {
+            const rect = canvas.getBoundingClientRect();
+            const x = e.clientX - rect.left;
+            const y = e.clientY - rect.top;
+            
+            const gridX = Math.floor((x - 40) / TILE_SIZE);
+            const gridY = Math.floor((y - 40) / TILE_SIZE);
+            
+            if (gridX >= 0 && gridX < GRID_W && gridY >= 0 && gridY < GRID_H) {
+                placeBuilding(gridX, gridY);
+            }
+        });
+        
+        canvas.addEventListener('contextmenu', (e) => {
+            e.preventDefault();
+            gameState.selectedBuilding = null;
+            document.querySelectorAll('.building-btn').forEach(b => b.classList.remove('selected'));
+        });
+        
+        // 游戏循环
+        let lastTime = Date.now();
+        function gameLoop() {
+            const now = Date.now();
+            const delta = (now - lastTime) / 1000;
+            lastTime = now;
+            
+            // 时间推进
+            gameState.dayTime += delta;
+            if (gameState.dayTime >= gameState.dayDuration) {
+                gameState.dayTime = 0;
+                dailySettlement();
+            }
+            
+            render();
+            requestAnimationFrame(gameLoop);
+        }
+        
+        // 启动游戏
+        initBuildMenu();
+        updateUI();
+        gameLoop();
+    </script>
+</body>
+</html>
